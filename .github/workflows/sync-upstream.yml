@@ -12,12 +12,12 @@ jobs:
       - name: Checkout target repo
         uses: actions/checkout@v4
         with:
-          ref: main             # 你的 Fork 仓库中的分支名
+          ref: master             # 你的 Fork 仓库中的分支名
 
       - name: Sync with Upstream
         uses: aormsby/Fork-Sync-With-Upstream-action@v3.4
         with:
           upstream_sync_repo: kingcharleslzy-ai/dsh-purge   # 改成上游的 所有者/仓库名
-          upstream_sync_branch: main                          # 上游被同步的分支名
-          target_sync_branch: main                            # 你的 Fork 中接收更新的分支名
+          upstream_sync_branch: master                         # 上游被同步的分支名
+          target_sync_branch: master                           # 你的 Fork 中接收更新的分支名
           target_repo_token: ${{ secrets.GITHUB_TOKEN }}
