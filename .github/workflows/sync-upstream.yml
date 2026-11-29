@@ -2,22 +2,48 @@ name: Sync Fork with Upstream
 
 on:
   schedule:
-    - cron: '0 7 * * *'   # 每天 UTC 07:00 = 北京时间 15:00
-  workflow_dispatch:        # 保留此项，可在 Actions 页面手动触发测试
+    # 每天 UTC 03:26（北京时间 11:26）运行
+    # 避开整点，有效缓解排队延迟
+    - cron: '26 3 * * *'
+  workflow_dispatch:        # 允许手动触发测试
+
+permissions:
+  contents: write           # 授予写入权限
 
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout target repo
+      - name: Checkout Fork Repo
         uses: actions/checkout@v4
         with:
-          ref: master             # 你的 Fork 仓库中的分支名
+          fetch-depth: 0    # 必须获取完整历史才能顺利 merge
 
       - name: Sync with Upstream
-        uses: aormsby/Fork-Sync-With-Upstream-action@v3.4
-        with:
-          upstream_sync_repo: kingcharleslzy-ai/dsh-purge   # 改成上游的 所有者/仓库名
-          upstream_sync_branch: master                         # 上游被同步的分支名
-          target_sync_branch: master                           # 你的 Fork 中接收更新的分支名
-          target_repo_token: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # 配置 Git 身份（固定写法）
+          git config --global user.name "GitHub Action"
+          git config --global user.email "action@github.com"
+          
+          # ⬇️ 核心神技：用 gh 命令自动查询当前仓库的“上游（parent）”
+          # 这样换任何项目都不用改仓库名！
+          UPSTREAM=$(gh repo view ${{ github.repository }} --json parent -q .parent.nameWithOwner)
+          
+          if [ "$UPSTREAM" == "null" ] || [ -z "$UPSTREAM" ]; then
+            echo "⚠️ 未找到上游仓库，可能已断开 Fork 关系或上游已被删库。"
+            exit 0
+          fi
+          
+          echo "找到上游仓库: $UPSTREAM"
+          
+          # 添加上游并拉取代码
+          git remote add upstream "https://github.com/${UPSTREAM}.git"
+          git fetch upstream
+          
+          # 使用 merge 合并。自动保留你本地多出来的 workflow 文件
+          git merge "upstream/${{ github.ref_name }}" -m "Auto-sync with upstream"
+          
+          # 将合并后的结果推送到你的仓库
+          git push origin ${{ github.ref_name }}
