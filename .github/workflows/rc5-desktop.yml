@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'lib/desktop-runtime.mjs'
       - 'lib/host-layout.js'
       - 'lib/runtime-layout.js'
       - 'lib/desktop-pnpm.js'

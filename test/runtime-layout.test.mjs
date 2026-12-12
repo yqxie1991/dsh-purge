@@ -335,7 +335,7 @@ for (const layout of ['flat','arch']) {
 }
 
 test('Windows refuses unsafe layouts and restores original CLI on unlink failure',async t=>{
- const {prepareWindowsUpgrade}=await import('../lib/runtime-layout.js');
+ const {prepareWindowsUpgrade}=await import('../lib/desktop-runtime.mjs');
  const f=fixture(),unlink=hostFs.unlinkSync;
  t.after(()=>{hostFs.unlinkSync=unlink;fs.rmSync(f.root,{recursive:true,force:true});});
  const cli=path.join(f.resources,'app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js');

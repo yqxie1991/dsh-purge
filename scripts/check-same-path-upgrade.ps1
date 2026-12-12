@@ -46,7 +46,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {checkDesktopCli} from './lib/desktop-pnpm.js';
-import {ensureAppRuntimeLink,prepareWindowsUpgrade} from './lib/runtime-layout.js';
+import {ensureAppRuntimeLink,prepareWindowsUpgrade} from './lib/desktop-runtime.mjs';
 const [resources,exe,tgz] = process.argv.slice(1);
 const cli = path.join(resources,'app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js');
 const link = path.join(resources,'app/runtime');
