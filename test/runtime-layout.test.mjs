@@ -361,3 +361,22 @@ test('Windows refuses unsafe layouts and restores original CLI on unlink failure
  assert(!fs.existsSync(f.link));
  assert.equal(fs.readFileSync(f.pnpm,'utf8'),"console.log('runtime fixture');");
 });
+
+test('Windows failed CLI rollback is visible and migration can resume safely',t=>{
+ const f=fixture(),unlink=hostFs.unlinkSync,rename=hostFs.renameSync;
+ t.after(()=>{hostFs.unlinkSync=unlink;hostFs.renameSync=rename;fs.rmSync(f.root,{recursive:true,force:true});});
+ const cli=path.join(f.resources,'app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js');
+ fs.symlinkSync(path.join(f.resources,'runtime'),f.link,process.platform==='win32'?'junction':'dir');
+ let writes=0;
+ hostFs.unlinkSync=(file,...args)=>{if(file===f.link)throw Error('unlink denied');return unlink(file,...args);};
+ hostFs.renameSync=(from,to)=>{if(to===cli && ++writes===2)throw Error('rollback denied');return rename(from,to);};
+ const failed=ensureAppRuntimeLink(f.resources,'win32');
+ assert.equal(failed.reason,'rollback_failed');
+ assert.equal(failed.rollback.ok,false);
+ assert.match(failed.error,/unlink denied.*rollback denied/);
+ assert(fs.lstatSync(f.link).isSymbolicLink());
+ hostFs.unlinkSync=unlink;hostFs.renameSync=rename;
+ assert.equal(ensureAppRuntimeLink(f.resources,'win32').ok,true);
+ assert(!fs.existsSync(f.link));
+ assert.equal(fs.readFileSync(f.pnpm,'utf8'),"console.log('runtime fixture');");
+});

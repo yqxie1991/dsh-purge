@@ -196,7 +196,7 @@ test(
   },
 );
 
-for (const scenario of ["transient", "permanent", "empty", "unrelated"]) {
+for (const scenario of ["transient", "permanent", "empty", "unrelated", "deadline"]) {
   test("macOS serialized quit probe: " + scenario, async (t) => {
     const f = fixture();
     t.after(() => f.close());
@@ -210,7 +210,7 @@ for (const scenario of ["transient", "permanent", "empty", "unrelated"]) {
     const lock = f.asar + ".rename-pending", backup = f.asar + ".backup";
     const state = {
       exe:f.exe, asar:f.asar, bundle:path.dirname(path.dirname(path.dirname(f.exe))),
-      token, backup, pollMs:1, timeoutMs:5000,
+      token, backup, pollMs:scenario === "deadline" ? 6000 : 1, timeoutMs:5000,
       archive_sha256:createHash("sha256").update("original archive").digest("hex"),
     };
     fs.writeFileSync(statePath, JSON.stringify(state));
@@ -232,9 +232,14 @@ for (const scenario of ["transient", "permanent", "empty", "unrelated"]) {
       require: name => name === "node:child_process" ? {execFileSync} : require(name),
     });
     const result = JSON.parse(fs.readFileSync(statePath));
-    assert.equal(calls,3);
+    assert.equal(calls,scenario === "deadline" ? 1 : 3);
     assert.equal(fs.existsSync(lock),false);
-    if (scenario === "transient") {
+    if (scenario === "deadline") {
+      assert.equal(result.phase,"expired");
+      assert.match(result.detail,/Timed out.*ETIMEDOUT/);
+      assert.equal(fs.readFileSync(f.asar,"utf8"),"original archive");
+      assert.equal(fs.existsSync(backup),false);
+    } else if (scenario === "transient") {
       assert.equal(result.phase,"complete");
       assert.equal(fs.readFileSync(backup,"utf8"),"original archive");
       assert.equal(fs.existsSync(f.asar),false);
