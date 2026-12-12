@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [legacy, control]
+        mode: [legacy, control, migrated]
     runs-on: windows-2025
     timeout-minutes: 15
     steps:

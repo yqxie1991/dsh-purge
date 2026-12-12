@@ -7,25 +7,27 @@ import {ensureAppRuntimeLink,repairRuntimeForCli,findPnpmEntry,PNPM_ENTRY} from 
 import {repairOfficialCliAfterUnpack} from '../lib/desktop.js';
 import {hostFs} from '../lib/extract-asar.js';
 
+const originalCli = '\tconst runtimeDir = resolve(import.meta.dirname, "../../../..");\r\n\tawait runDesktopCli(join(dirname(runtimeArchivePath(runtimeDir) ?? runtimeDir), "runtime"));\r\n';
+const posixLinkTest = process.platform === 'win32' ? test.skip : test;
 function fixture() {
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'purge runtime 中文 ')),resources=path.join(root,'resources');
  fs.mkdirSync(path.join(resources,'app'),{recursive:true});
  const host=path.join(resources,'app/dsh/node_modules/@deepseek-ai/dsh-desktop-host');
- fs.mkdirSync(path.join(host,'lib'),{recursive:true});fs.writeFileSync(path.join(host,'lib/cli.js'),'// fixture');
+ fs.mkdirSync(path.join(host,'lib'),{recursive:true});fs.writeFileSync(path.join(host,'lib/cli.js'),originalCli);
  fs.writeFileSync(path.join(host,'package.json'),JSON.stringify({name:'@deepseek-ai/dsh-desktop-host'}));
  const pnpm=path.join(resources,'runtime',PNPM_ENTRY);fs.mkdirSync(path.dirname(pnpm),{recursive:true});fs.writeFileSync(pnpm,"console.log('runtime fixture');");
  return {root,resources,pnpm,link:path.join(resources,'app/runtime')};
 }
-test('runtime link targets the sibling runtime independent of cwd and remains idempotent',()=>{
+posixLinkTest('runtime link targets the sibling runtime independent of cwd and remains idempotent',()=>{
  const f=fixture();try {
   assert.equal(ensureAppRuntimeLink(f.resources).ok,true);
   assert.equal(fs.readFileSync(path.join(f.link,PNPM_ENTRY),'utf8'),fs.readFileSync(f.pnpm,'utf8'));
   assert.equal(fs.realpathSync(f.link),fs.realpathSync(path.join(f.resources,'runtime')));
-  if(process.platform==='win32')assert.equal(path.isAbsolute(fs.readlinkSync(f.link)),true);
+  assert.equal(path.isAbsolute(fs.readlinkSync(f.link)),false);
   assert.equal(ensureAppRuntimeLink(f.resources).already,true);
  }finally{fs.rmSync(f.root,{recursive:true,force:true});}
 });
-test('broken runtime junction is preserved then repaired, existing real directories are retained',()=>{
+posixLinkTest('broken runtime junction is preserved then repaired, existing real directories are retained',()=>{
  const f=fixture();try {
   fs.symlinkSync(path.join(f.root,'missing-runtime'),f.link,process.platform==='win32'?'junction':'dir');
   const previous=fs.readlinkSync(f.link),result=ensureAppRuntimeLink(f.resources);
@@ -37,7 +39,9 @@ test('broken runtime junction is preserved then repaired, existing real director
 test('installer repairs the selected unpacked Desktop, checks sealed runtime and ignores non-desktop',()=>{
  const f=fixture();try {
   const cli=path.join(f.resources,'app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js');
-  assert.equal(repairRuntimeForCli(cli).ok,true);assert.ok(fs.existsSync(path.join(f.link,PNPM_ENTRY)));
+  assert.equal(repairRuntimeForCli(cli).ok,true);
+  if(process.platform==='win32') assert.equal(fs.existsSync(f.link),false);
+  else assert.ok(fs.existsSync(path.join(f.link,PNPM_ENTRY)));
   assert.equal(repairRuntimeForCli(cli.replace(/([\\/])app([\\/])/,'$1app.asar$2')).already,true);
   assert.equal(repairRuntimeForCli('/node/project/cli.js').skipped,'not_unpacked_desktop');
  }finally{fs.rmSync(f.root,{recursive:true,force:true});}
@@ -48,7 +52,7 @@ function toArchLayout(f) {
  fs.mkdirSync(path.dirname(target),{recursive:true});fs.renameSync(f.pnpm,target);
  return target;
 }
-test('fresh runtime supports current-architecture layout and is idempotent',()=>{
+posixLinkTest('fresh runtime supports current-architecture layout and is idempotent',()=>{
  const f=fixture();try {
   const target=toArchLayout(f);
   assert.equal(findPnpmEntry(path.join(f.resources,'runtime')),path.join(process.arch,PNPM_ENTRY));
@@ -57,7 +61,7 @@ test('fresh runtime supports current-architecture layout and is idempotent',()=>
   assert.equal(ensureAppRuntimeLink(f.resources).already,true);
  }finally{fs.rmSync(f.root,{recursive:true,force:true});}
 });
-test('same-install architecture-container link is backed up and migrated for CLI',()=>{
+posixLinkTest('same-install architecture-container link is backed up and migrated for CLI',()=>{
  const f=fixture();try {
   fs.symlinkSync(path.join(f.resources,'runtime'),f.link,process.platform==='win32'?'junction':'dir');
   const before=fs.readlinkSync(f.link);toArchLayout(f);
@@ -112,7 +116,7 @@ test('runtime conflict remains failure even when no CLI shims exist',()=>{
   assert.equal(fs.readFileSync(path.join(f.link,'user-file'),'utf8'),'keep');
  }finally{fs.rmSync(f.root,{recursive:true,force:true});}
 });
-test('failed link creation restores the previous dangling link',()=>{
+posixLinkTest('failed link creation restores the previous dangling link',()=>{
  const f=fixture(),create=hostFs.symlinkSync;try {
   fs.symlinkSync(path.join(f.root,'missing'),f.link,process.platform==='win32'?'junction':'dir');
   const before=fs.readlinkSync(f.link);
@@ -124,7 +128,7 @@ test('failed link creation restores the previous dangling link',()=>{
   assert.equal(fs.readFileSync(f.pnpm,'utf8'),"console.log('runtime fixture');");
  }finally{hostFs.symlinkSync=create;fs.rmSync(f.root,{recursive:true,force:true});}
 });
-test('unreadable link target is not treated as a dangling link',()=>{
+posixLinkTest('unreadable link target is not treated as a dangling link',()=>{
  const f=fixture(),realpath=hostFs.realpathSync;try {
   fs.symlinkSync(path.join(f.resources,'runtime'),f.link,process.platform==='win32'?'junction':'dir');
   const before=fs.readlinkSync(f.link);
@@ -142,7 +146,7 @@ function oldArchLink(f) {
  fs.symlinkSync(path.join(f.resources,'runtime'),f.link,process.platform==='win32'?'junction':'dir');
  toArchLayout(f);return fs.readlinkSync(f.link);
 }
-test('architecture migration backup failure preserves the original link and runtime',()=>{
+posixLinkTest('architecture migration backup failure preserves the original link and runtime',()=>{
  const f=fixture(),rename=hostFs.renameSync;try {
   const before=oldArchLink(f);
   hostFs.renameSync=(src,...args)=>{if(src===f.link)throw Object.assign(Error('backup denied'),{code:'EACCES'});return rename(src,...args);};
@@ -151,7 +155,7 @@ test('architecture migration backup failure preserves the original link and runt
   assert.equal(fs.readlinkSync(f.link),before);
  }finally{hostFs.renameSync=rename;fs.rmSync(f.root,{recursive:true,force:true});}
 });
-test('architecture migration creation failure restores original link and can retry',()=>{
+posixLinkTest('architecture migration creation failure restores original link and can retry',()=>{
  const f=fixture(),create=hostFs.symlinkSync;try {
   const before=oldArchLink(f);
   hostFs.symlinkSync=()=>{throw Object.assign(Error('create denied'),{code:'EPERM'});};
@@ -161,7 +165,7 @@ test('architecture migration creation failure restores original link and can ret
   hostFs.symlinkSync=create;assert.equal(ensureAppRuntimeLink(f.resources).ok,true);
  }finally{hostFs.symlinkSync=create;fs.rmSync(f.root,{recursive:true,force:true});}
 });
-test('architecture migration verification failure restores old link without touching targets',()=>{
+posixLinkTest('architecture migration verification failure restores old link without touching targets',()=>{
  const f=fixture(),create=hostFs.symlinkSync;try {
   const before=oldArchLink(f);const sentinel=path.join(f.root,'external/user-file');
   fs.mkdirSync(path.dirname(sentinel));fs.writeFileSync(sentinel,'KEEP');
@@ -172,7 +176,7 @@ test('architecture migration verification failure restores old link without touc
   assert(fs.lstatSync(result.failedLink).isSymbolicLink());
  }finally{hostFs.symlinkSync=create;fs.rmSync(f.root,{recursive:true,force:true});}
 });
-test('failed rollback is explicit and original backup remains available',()=>{
+posixLinkTest('failed rollback is explicit and original backup remains available',()=>{
  const f=fixture(),create=hostFs.symlinkSync,rename=hostFs.renameSync;try {
   const before=oldArchLink(f);
   hostFs.symlinkSync=()=>{throw Error('create denied');};
@@ -194,7 +198,7 @@ test('architecture root outside sibling runtime is not migrated',()=>{
  }finally{fs.rmSync(f.root,{recursive:true,force:true});}
 });
 
-test('missing new target during canonical verification does not reclassify a live old link',()=>{
+posixLinkTest('missing new target during canonical verification does not reclassify a live old link',()=>{
  const f=fixture(),realpath=hostFs.realpathSync;try {
   const before=oldArchLink(f),target=path.join(f.resources,'runtime',process.arch);
   hostFs.realpathSync=(file,...args)=>{if(file===target)throw Object.assign(Error('target disappeared'),{code:'ENOENT'});return realpath(file,...args);};
@@ -303,4 +307,57 @@ test('staged pnpm is private to one invocation and is removed on command failure
  }),/controlled failure/);
  assert.equal(fs.existsSync(stage),false);
  assert.deepEqual(runtime.args,['original']);
+});
+
+for (const layout of ['flat','arch']) {
+ test('Windows CLI uses sibling runtime without leaving installer junctions: '+layout,t=>{
+  const f=fixture();t.after(()=>fs.rmSync(f.root,{recursive:true,force:true}));
+  const cli=path.join(f.resources,'app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js');
+  const loader=layout==='arch'?toArchLayout(f):f.pnpm;
+  const archived=path.join(f.resources,'app.dshpurge-prev/runtime');
+  fs.mkdirSync(path.dirname(archived));
+  const backup=f.link+'.dshpurge-link-00000000-0000-0000-0000-000000000001.bak';
+  for(const file of [f.link,archived,backup]) fs.symlinkSync(path.join(f.resources,'runtime'),file,process.platform==='win32'?'junction':'dir');
+  const result=ensureAppRuntimeLink(f.resources,'win32');
+  assert.equal(result.ok,true,JSON.stringify(result));
+  assert.equal(result.removed.length,3);
+  for(const file of [f.link,archived,backup]) assert(!fs.lstatSync(file,{throwIfNoEntry:false}));
+  const expected=originalCli.replace('dirname(runtimeArchivePath(runtimeDir) ?? runtimeDir), "runtime"',
+    'dirname(dirname(runtimeDir)), "runtime"'+(layout==='arch'?', "'+process.arch+'"':''));
+  assert.equal(fs.readFileSync(cli,'utf8'),expected);
+  assert.equal(ensureAppRuntimeLink(f.resources,'win32').already,true);
+  assert.equal(fs.readFileSync(loader,'utf8'),"console.log('runtime fixture');");
+  fs.writeFileSync(cli,originalCli);
+  assert.equal(ensureAppRuntimeLink(f.resources,'win32').ok,true);
+  assert.equal(fs.readFileSync(cli,'utf8'),expected);
+  assert(!fs.existsSync(f.link));
+ });
+}
+
+test('Windows refuses unsafe layouts and restores original CLI on unlink failure',async t=>{
+ const {prepareWindowsUpgrade}=await import('../lib/runtime-layout.js');
+ const f=fixture(),unlink=hostFs.unlinkSync;
+ t.after(()=>{hostFs.unlinkSync=unlink;fs.rmSync(f.root,{recursive:true,force:true});});
+ const cli=path.join(f.resources,'app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js');
+ const junction=process.platform==='win32'?'junction':'dir';
+ fs.symlinkSync(f.root,f.link,junction);
+ assert.throws(()=>prepareWindowsUpgrade(f.resources),/未识别/);
+ assert.equal(fs.readFileSync(cli,'utf8'),originalCli);
+ fs.unlinkSync(f.link);
+ fs.symlinkSync(path.join(f.resources,'runtime'),f.link,junction);
+ fs.writeFileSync(cli,'unknown');
+ assert.throws(()=>prepareWindowsUpgrade(f.resources),/无法唯一识别/);
+ assert.equal(fs.readFileSync(cli,'utf8'),'unknown');
+ fs.writeFileSync(cli,originalCli);
+ hostFs.unlinkSync=(file,...args)=>{if(file===f.link)throw Error('unlink denied');return unlink(file,...args);};
+ const failed=ensureAppRuntimeLink(f.resources,'win32');
+ assert.equal(failed.ok,false);
+ assert.match(failed.error,/unlink denied/);
+ assert.equal(failed.rollback.ok,true);
+ assert.equal(fs.readFileSync(cli,'utf8'),originalCli);
+ assert(fs.lstatSync(f.link).isSymbolicLink());
+ hostFs.unlinkSync=unlink;
+ prepareWindowsUpgrade(f.resources);
+ assert(!fs.existsSync(f.link));
+ assert.equal(fs.readFileSync(f.pnpm,'utf8'),"console.log('runtime fixture');");
 });
