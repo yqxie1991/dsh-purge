@@ -8,6 +8,8 @@ import path from "node:path";
 import {
   ALL_PATCHES,
   applyPatches,
+  backupAll,
+  revertAll,
   patchEnabled,
   patchStatus,
   patchStatusReady,
@@ -201,4 +203,29 @@ test("#252 verify a markerless deletion against the original file on repeated ap
   } finally {
     f.close();
   }
+});
+
+test("#414 rc.1 result-aware reminder is opt-in, exact, idempotent and reversible", async t => {
+  const f = fixture();
+  t.after(f.close);
+  const fp = path.join(f.host, "dsh-repeat-tool-reminder/lib/index.js");
+  const source = patch18.replacements[1].pattern
+    .replace("exec, _result, next", "exec, result, next")
+    .replace("observe(exec)", "observe(exec, result)").replaceAll("\n", "\r\n") + "\r\n";
+  const opts = { dshHome: f.home, surface: "desktop", extraPatches: [18] };
+  const miss = source.replace("observe(exec, result)", "observe(exec, result, true)");
+  fs.writeFileSync(fp, miss);
+  assert.equal((await patchStatus(f.host, [patch18], opts))[18], "drifted");
+  await applyPatches(f.host, [patch18], opts);
+  assert.equal(fs.readFileSync(fp, "utf8"), miss);
+  fs.writeFileSync(fp, source);
+  assert.equal((await applyPatches(f.host, [patch18], {...opts, extraPatches:[]}))[0].status, "disabled");
+  assert.equal(fs.readFileSync(fp, "utf8"), source);
+  assert.equal((await backupAll(f.host)).errors.length, 0);
+  assert.equal((await patchStatus(f.host, [patch18], opts))[18], "pending");
+  assert.equal((await applyPatches(f.host, [patch18], opts))[0].status, "applied");
+  assert.equal((await applyPatches(f.host, [patch18], opts))[0].status, "already");
+  assert.doesNotMatch(fs.readFileSync(fp, "utf8"), /ctx\.on\(/);
+  assert.deepEqual((await revertAll(f.host, opts)).errors, []);
+  assert.equal(fs.readFileSync(fp, "utf8"), source);
 });

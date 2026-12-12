@@ -31,9 +31,10 @@ if (!match) throw new Error("Missing desktop update coordinator");
 const pkgName = rc === "1" ? "dsh-purge" : "dsh-purge-community";
 const lib = path.join(home, "profiles", "desktop", "node_modules", pkgName, "lib");
 fs.mkdirSync(lib, { recursive: true });
-for (const file of ["official-installer.mjs", "official-installer.ps1", "official-installer-launch.jsw"]) {
-  fs.copyFileSync(new URL("../lib/" + file, import.meta.url), path.join(lib, file));
-}
+// Stage the actual module tree. The update coordinator also validates the
+// unpacked runtime layout before either installer handoff.
+fs.copyFileSync(new URL("../package.json", import.meta.url), path.join(lib, "../package.json"));
+fs.cpSync(new URL("../lib/", import.meta.url), lib, {recursive:true});
 process.env.DSH_HOME = home;
 let quit = false;
 const app = {quit() { quit = true; }};

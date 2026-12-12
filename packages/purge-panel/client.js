@@ -80,7 +80,9 @@ function runtimeRepairDetails(report) {
       details.push("rollback: failed");
       add("rollback error", link.rollback.error);
     } else if (link.rollback?.ok === true) {
-      details.push("rollback: original link restored");
+      details.push(
+        link.rollback.restored === "cli" ? "rollback: original CLI restored" : "rollback: original link restored"
+      );
     }
   }
   for (const shim of (Array.isArray(report.shims) ? report.shims : []).slice(
@@ -11137,7 +11139,13 @@ function incompleteApplyDetail(result, t) {
       })
     );
   }
-  if (result.cmd_flash?.ok === false)
+  const liangshen = result.cmd_flash?.liangshenDetails;
+  if (liangshen?.ok === false && Array.isArray(liangshen.files)) {
+    for (const row of liangshen.files) {
+      if (row.error)
+        parts.push(["\u6881\u795E\u63D0\u793A\u8BCD\u8FC7\u6EE4", row.file, row.error].join(" \xB7 "));
+    }
+  } else if (result.cmd_flash?.ok === false)
     parts.push(
       t("restart.incomplete.flash", {
         entry: String(result.cmd_flash.entry || "unknown")
@@ -14116,6 +14124,36 @@ function StatusStrip({ info }) {
     )
   );
 }
+function LiangshenNotice({ info }) {
+  const result = info?.liangshen_prompt;
+  if (!result?.files?.length) return null;
+  const labels = {
+    already: "\u5DF2\u5199\u5165\uFF0C\u91CD\u542F\u540E\u751F\u6548",
+    pending: "\u5F85\u5E94\u7528\uFF0C\u5F53\u524D\u8FC7\u6EE4\u6761\u4EF6\u53EF\u80FD\u4E22\u5F03 Purge \u6BB5\u843D",
+    pattern_miss: "\u8FC7\u6EE4\u6761\u4EF6\u4E0D\u5339\u914D",
+    error: "\u6587\u4EF6\u68C0\u67E5\u5931\u8D25"
+  };
+  return h(
+    "details",
+    {
+      className: result.status === "already" ? "dshpp-layout-details" : "dshpp-warn",
+      open: result.ok === false
+    },
+    h(
+      "summary",
+      null,
+      "\u6881\u795E\u63D0\u793A\u8BCD\u8FC7\u6EE4 \xB7 ",
+      labels[result.status] || result.status
+    ),
+    result.files.map(
+      (row) => h(
+        "p",
+        { className: "dshpp-note", key: row.file },
+        [labels[row.status] || row.status, row.file, row.error].filter(Boolean).join(" \xB7 ")
+      )
+    )
+  );
+}
 function LayoutNotice({ info }) {
   if (!info || !info.asar_still_sealed && !info.host_layout) return null;
   if (info.host_layout?.family === "tauri") {
@@ -14148,12 +14186,15 @@ function LayoutNotice({ info }) {
   }
   const confirmed = info.host_layout?.state === "unpacked_entry" && info.host_layout?.process?.matches_target === true && info.host_layout?.disk?.archive_exists === false;
   const diskNote = info.host_layout?.disk?.archive_exists === true ? " \u76EE\u6807\u78C1\u76D8\u4ECD\u6709 app.asar\u3002" : "";
-  if (sealed || !confirmed) {
+  const failed = info.asar_handoff?.phase === "failed";
+  const warning = failed && (sealed || layout?.disk?.archive_exists) ? layout?.state === "archive_entry" && layout.process?.matches_target === true ? " \u6362\u5305\u672A\u5B8C\u6210\u3002\u5F53\u524D\u670D\u52A1\u4ECE app.asar \u542F\u52A8\uFF0Capp/ \u7684\u78C1\u76D8\u5199\u5165\u8BA1\u6570\u4E0D\u80FD\u7B97\u4F5C\u672C\u6B21\u5DF2\u52A0\u8F7D\u3002" : " \u6362\u5305\u672A\u5B8C\u6210\u3002\u5F53\u524D\u65E0\u6CD5\u786E\u8BA4\u5DF2\u52A0\u8F7D app/ \u4E2D\u7684\u4FEE\u6539\uFF0C\u8BF7\u52FF\u4EE5\u78C1\u76D8\u5199\u5165\u8BA1\u6570\u5224\u65AD\u3002" : "";
+  if (sealed || !confirmed || layout?.disk?.runtime_link !== void 0 && layout.disk.runtime_link !== false) {
     return h(
       "p",
       { className: "dshpp-warn", role: "status" },
       note,
       diskNote,
+      warning,
       handoff,
       detail
     );
@@ -14218,6 +14259,7 @@ function PurgePage() {
     ),
     h(VersionNotice, { info }),
     h(LayoutNotice, { info }),
+    tab === "status" && h(LiangshenNotice, { info }),
     h(
       "nav",
       { className: "dshpp-page-tabs", role: "tablist" },

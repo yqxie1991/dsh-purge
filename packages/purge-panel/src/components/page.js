@@ -113,6 +113,40 @@ export function StatusStrip({ info }) {
 }
 
 /** 磁盘归档与进程入口分别呈现；不能从磁盘写入推断运行时已加载。 */
+export function LiangshenNotice({ info }) {
+  const result = info?.liangshen_prompt;
+  if (!result?.files?.length) return null;
+  const labels = {
+    already: "已写入，重启后生效",
+    pending: "待应用，当前过滤条件可能丢弃 Purge 段落",
+    pattern_miss: "过滤条件不匹配",
+    error: "文件检查失败",
+  };
+  return h(
+    "details",
+    {
+      className:
+        result.status === "already" ? "dshpp-layout-details" : "dshpp-warn",
+      open: result.ok === false,
+    },
+    h(
+      "summary",
+      null,
+      "梁神提示词过滤 · ",
+      labels[result.status] || result.status,
+    ),
+    result.files.map((row) =>
+      h(
+        "p",
+        { className: "dshpp-note", key: row.file },
+        [labels[row.status] || row.status, row.file, row.error]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+    ),
+  );
+}
+
 export function LayoutNotice({ info }) {
   if (!info || (!info.asar_still_sealed && !info.host_layout)) return null;
   if (info.host_layout?.family === "tauri") {
@@ -173,12 +207,26 @@ export function LayoutNotice({ info }) {
     info.host_layout?.disk?.archive_exists === true
       ? " 目标磁盘仍有 app.asar。"
       : "";
-  if (sealed || !confirmed) {
+  const failed = info.asar_handoff?.phase === "failed";
+  const warning =
+    failed && (sealed || layout?.disk?.archive_exists)
+      ? layout?.state === "archive_entry" &&
+        layout.process?.matches_target === true
+        ? " 换包未完成。当前服务从 app.asar 启动，app/ 的磁盘写入计数不能算作本次已加载。"
+        : " 换包未完成。当前无法确认已加载 app/ 中的修改，请勿以磁盘写入计数判断。"
+      : "";
+  if (
+    sealed ||
+    !confirmed ||
+    (layout?.disk?.runtime_link !== undefined &&
+      layout.disk.runtime_link !== false)
+  ) {
     return h(
       "p",
       { className: "dshpp-warn", role: "status" },
       note,
       diskNote,
+      warning,
       handoff,
       detail,
     );
@@ -250,6 +298,7 @@ export function PurgePage() {
     ),
     h(VersionNotice, { info }),
     h(LayoutNotice, { info }),
+    tab === "status" && h(LiangshenNotice, { info }),
     h(
       "nav",
       { className: "dshpp-page-tabs", role: "tablist" },

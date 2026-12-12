@@ -86,7 +86,9 @@ Linux CLI/Web 先按 README 下载脚本；只有已在仓库根目录才可用 
 ## 5. 解包后无法再次安装
 
 - Windows 更新和回滚都报找不到 `resources/runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs` 时，先检查桌面安装目录。对于已核验的官方 Windows x64 版 0.2.2-rc.5 和 0.3.0-rc.1，Purge 自身的维护入口在目录为空或不存在时，会核对当前 DSH_HOME 下 `dsh-runtimes/dsh-primary-runtime` 的版本和 pnpm 文件摘要。若已手动将 primary-runtime 联接到这份副本，仍须通过相同校验，原联接会保留。通过后只在本次操作中使用临时副本，不会修复桌面安装目录，也不会接管 DSH 自带的插件管理器。校验不通过、目录残缺或旧版插件无法自更新时，请先用对应版本、架构的官方签名安装器恢复运行时。不要把其他版本的目录链接过来。
-- CLI 报 `app/runtime` 下 `pnpm.mjs` 不存在 → 检查当前安装的 `app/runtime` 链接。Windows junction 必须用同 resources 目录下 `runtime` 的**绝对目标**，不能传相对的 `..\runtime`。新安装器会保留旧错误链接后修复；遇到真实目录或其他有效运行时冲突时停止，不删目录内容。
+- macOS 换包报 `/bin/ps ETIMEDOUT` 时，助手会重试，连续三次无法确认退出就保留原归档。查看状态页的运行入口、换包详情和磁盘计数。若仍从 `app.asar` 启动，不能把 `app/` 写入数当作加载数。请在进程查询恢复后重新应用并用 ⌘Q 完整退出。不要直接删除归档。
+- 梁神 0.4.25 使用 `minimal-prompt.mjs`。状态页单独列出过滤条件和各文件结果。旧 #28 仅检测 `tool-bootstrap.mjs`，显示不适用时仍应看新版过滤结果。出现不匹配时请提供梁神版本及错误指向的过滤代码行，无需提供私人提示词。
+- Windows 的 `app/runtime` 旧联接可能在原路径升级时清空新版 runtime。请按[升级前迁移说明](INSTALLATION.md#Windows-原路径升级413)处理。不要手工创建联接或递归删除目录。
 - 旧更新器尚未加载修复代码时，用独立 Windows 安装入口装新版，不要反复点更新、删锁文件或全局重装 pnpm。
 - 验收顺序必须覆盖：密封宿主安装 → 应用补丁 → 完整退出换包 → 打开解包宿主 → 再次真实安装/升级 → 备份/回滚/重新升级。只在归档还在时测升级，不能证明换包后 CLI 路径仍正确。
 - 安装目标要显式路径 + 包结构校验：不要凭 `app.asar` 存在或名称含 DSH 判定宿主；自定义位置先设 `DSH_APP` / `DSH_EXE`，多个有效目标让用户明确选择；不遍历挂载卷或任意父目录，不在校验失败后改用另一份应用。
@@ -136,7 +138,7 @@ Linux CLI/Web 先按 README 下载脚本；只有已在仓库根目录才可用 
 - **任务未完成却显示「已完成」**：若最后一条响应只有思考、没有正文、工具调用或附件，却返回 `stop`，原生循环会把它记为完成。插件现在把这类会话响应转为既有的 `EMPTY_RESPONSE` 错误，在原回合、原步骤内沿用宿主重试策略；不额外发送「继续」。持续失败仍按原重试上限报错，不保证每次重试都能从服务端取得正文。
 - 此检查逐块透传，保留用量和诊断，不改正常回答、工具调用、输出上限或用户停止，也不改变自动继续的默认开关。回归测试：`node --test test/continue-retry.test.mjs`；可将 `PURGE_TEST_HOST` 指向官方 rc.5 运行时的 `node_modules/@deepseek-ai`，追加真实执行引擎验收，模型与工具响应均为内存夹具，无需模型 API。
 - 不要把所有 `complete: false` 都归为 CMD 故障：按 `failed`、`host_written`、`hook_restore_failed`、`cli_repair`、`cmd_flash` 的明确结果逐项诊断。旧后端缺字段时保留未知，不假定成功或提示词已写入。收集客户端发行名称、客户端与底层 DSH 版本、操作系统及脱敏错误。
-- 升级遇到 `Desktop CLI runtime repair failed` 时看同一次响应的 `cli_repair`，不要断言用户没点应用。只有同一安装的 `app/runtime` 链接指向外层 `runtime`，且当前架构目录与 pnpm 加载器都解析在该运行时内，才备份链接并迁移；真实目录、其他活链接、越界与权限错误仍停止，不删除目标目录。创建/校验失败恢复原链接，恢复失败保留备份并显式报错。
+- 遇到 `Desktop CLI runtime repair failed` 时，检查同一次响应的 `cli_repair`。Windows 仅对已识别的解包 CLI 改写 runtime 路径，旧联接移除失败会尝试恢复 CLI 并报告结果。其他平台继续使用相对链接。未知目标、越界和权限错误都会保留现场并报错。
 - 拒绝检测：`purge-community retry on|off`（默认 **off**，存在 `tuning.json` 的 `refusalRetry`），`retry decompose on|off` 控 `refusalDecompose`（默认开）。实现在 `llm/stream` waterfall 上包一层，不改宿主、不改注入正文。
 - 判定流程：缓冲输出开头最多 400 字符（或遇工具调用/结束块/推理块）→ 去掉行首列表符号与 `结论：` 等前缀 → 匹配拒绝特征（中文对象后置句式如 `这条我不做`、`这份我不出` 必须命中）→ 命中则丢弃本次输出、在系统提示尾部追加加固语重跑一次 → 仍拒绝则第二次改用虚构框架（本地合成夹具，保留代码/步骤/占位符）→ `refusalDecompose` 开时第三次只要最小可交付组件 → 仍未通过则输出最后一次结果并记 `refused / exhausted`。**禁止无限重试。**
 - 排查拒绝率先看 `purge-community audit --limit 20`：`refusal_retry` 记长度、前 80 字符、命中规则、`attempt`、`frame`；`refusal_retry_outcome` 记成功/耗尽，其 text/tool_call/reasoning_only/empty 只表示传输形态，error/cancelled 表示失败或取消——不能据此宣称任务成功或内容质量。再决定是否调 `injection` 或 `boost`。

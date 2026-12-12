@@ -27,6 +27,14 @@ try {
     if (-not [IO.File]::Exists($log + '.confirmed')) { throw 'The host did not acknowledge this handoff; installer was not launched' }
     $env:ELECTRON_RUN_AS_NODE = $null
     $target = [IO.Path]::GetDirectoryName($exe)
+    $resources = Join-Path $target 'resources'
+    foreach ($app in (Get-ChildItem -LiteralPath $resources -Force -Directory -Filter 'app*')) {
+        if ($app.Name -notmatch '^app(\.dshpurge-prev(-[a-f0-9-]{36})?)?$') { continue }
+        if ($app.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked application directory: $app" }
+        foreach ($item in (Get-ChildItem -LiteralPath $app.FullName -Force -Filter 'runtime*')) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unsafe runtime link before upgrade: $($item.FullName)" }
+        }
+    }
     Write-State 'installing' $null
     $run = Start-Process -FilePath $installer -ArgumentList ("--updated /S /D=" + $target) -WorkingDirectory $env:TEMP -PassThru -Wait
     $installerCode = $run.ExitCode

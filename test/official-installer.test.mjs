@@ -63,3 +63,23 @@ test('missing or empty update helper stops before launch and names the affected 
   fs.writeFileSync(helper,'fixture only');
   assert.doesNotThrow(()=>verifyUpdateHelpers([helper]));
 });
+
+test("#413 split or elevated upgrade refuses an unverified junction before quit", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),"installer-link-"));
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+  const app = path.join(root,"resources/app");
+  fs.mkdirSync(app,{recursive:true});
+  const link = path.join(app,"runtime");
+  fs.symlinkSync(root,link,process.platform==="win32"?"junction":"dir");
+  const file = path.join(root,"update.exe");
+  const downloadedUpdateHelper = {file,versionInfo:{version:"v2"},fileInfo:{info:{sha512:"A".repeat(86)+"=="}},packageFile:"split"};
+  let quits=0;
+  const owner={candidate:"v2",updater:{installerPath:file,downloadedUpdateHelper,quitAndInstall(){quits++;}}};
+  const exe=path.join(root,"DeepSeek Harness.exe");
+  await assert.rejects(handoffOfficialInstaller(owner,exe,root),/已阻止升级/);
+  assert.equal(quits,0);
+  assert(fs.lstatSync(link).isSymbolicLink());
+  fs.unlinkSync(link);
+  assert.equal(await handoffOfficialInstaller(owner,exe,root),false);
+  assert.equal(quits,1);
+});

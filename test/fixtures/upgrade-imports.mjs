@@ -33,6 +33,8 @@ try {
   const before = fs.readFileSync(patch);
   // The store can load the old boundary without loading the main plugin.
   await import(moduleUrl("redteam/store.js"));
+  const oldLayout = await import(moduleUrl("runtime-layout.js"));
+  assert.equal("prepareWindowsUpgrade" in oldLayout, false);
   const boundary = await import(moduleUrl("path-boundary.js"));
   const gate = await import(moduleUrl("apply-gate.js"));
   const oldWriters = await import(moduleUrl("atomic-files.js"));
@@ -45,10 +47,13 @@ try {
   install(candidate);
   assert.deepEqual(fs.readFileSync(patch), before);
   // All files are on disk before any fresh import. Old URL jobs persist.
-  for (const file of ["path-boundary.js", "retired-permissions.mjs", "apply-gate.js", "atomic-writers.js", ...entries]) {
+  for (const file of ["desktop-runtime.mjs", "official-installer.mjs", "path-boundary.js", "retired-permissions.mjs", "apply-gate.js", "atomic-writers.js", ...entries]) {
     assert.deepEqual(fs.readFileSync(path.join(pkg, "lib", file)),
       fs.readFileSync(new URL("../../lib/" + file, import.meta.url)), file);
   }
+  assert.equal(await import(moduleUrl("runtime-layout.js")), oldLayout);
+  assert.equal(typeof (await import(moduleUrl("official-installer.mjs"))).handoffOfficialInstaller, "function");
+  assert.equal(typeof (await import(moduleUrl("desktop-runtime.mjs"))).prepareWindowsUpgrade, "function");
   assert.equal(await import(moduleUrl("path-boundary.js")), boundary);
   assert.equal(await import(moduleUrl("apply-gate.js")), gate);
   assert.equal(await import(moduleUrl("atomic-files.js")), oldWriters);

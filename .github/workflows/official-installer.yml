@@ -2,6 +2,7 @@ name: Official desktop installer acceptance
 on:
   pull_request:
     paths:
+      - 'lib/desktop-runtime.mjs'
       - 'lib/official-installer.*'
       - 'lib/official-installer-launch.jsw'
       - 'scripts/check-official-desktop-update.ps1'

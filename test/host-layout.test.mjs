@@ -102,3 +102,15 @@ test("#183 runtime directories are reported independently of the running entry",
     assert.equal(fs.readFileSync(pnpm,"utf8"), "// retained");
   } finally { f.close(); }
 });
+
+test('#413 Windows layout warns about a legacy junction without changing it',t=>{
+  const f=fixture();
+  t.after(f.close);
+  const link=path.join(f.resources,'app/runtime');
+  fs.mkdirSync(path.join(f.resources,'runtime'));
+  fs.symlinkSync(path.join(f.resources,'runtime'),link,process.platform==='win32'?'junction':'dir');
+  const result=hostLayoutEvidence(f.host,{platform:'win32',argv:[],execArgv:[]});
+  assert.equal(result.disk.runtime_link,true);
+  assert.match(result.note,/先重新应用/);
+  assert(fs.lstatSync(link).isSymbolicLink());
+});

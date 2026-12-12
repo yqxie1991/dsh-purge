@@ -45,6 +45,11 @@ test('real Windows PowerShell: wait for process, preserve archive, complete with
   const f=fixture();const exe=path.join(f.root,'holder.exe');fs.copyFileSync(process.execPath,exe);
   const ready=path.join(f.root,'holder-ready');
   const holder=spawn(exe,['-e',"require('node:fs').writeFileSync(process.argv[1],'ready');setInterval(()=>{},1000)",ready],{stdio:'ignore'});
+  const entry=path.join(f.root,'runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs');
+  const cli=path.join(f.root,'app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js');
+  for (const file of [entry,cli]) fs.mkdirSync(path.dirname(file),{recursive:true});
+  fs.writeFileSync(entry,'fixture');
+  fs.writeFileSync(cli,'await runDesktopCli(join(dirname(dirname(runtimeDir)), "runtime"));');
   const ps=path.join(f.root,'handoff.ps1');fs.writeFileSync(ps,script);const state=f.asar+'.purge-handoff.json';let helper;
   try {
     await until(()=>fs.existsSync(ready));
@@ -66,7 +71,7 @@ test('real Windows PowerShell: missing unpacked runtime blocks handoff and retai
   const entry=path.join(f.root,'runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs');fs.mkdirSync(path.dirname(entry),{recursive:true});fs.writeFileSync(entry,'runtime');
   const ps=path.join(f.root,'handoff.ps1');fs.writeFileSync(ps,script);
   const r=spawnSync(powershell,['-NoProfile','-File',ps,'-ExePath',path.join(f.root,'missing.exe'),'-AsarPath',f.asar,'-StatePath',f.asar+'.purge-handoff.json','-Token','runtime'],{encoding:'utf8'});
-  assert.equal(r.status,1);assert.match(readWindowsAsarHandoff(f.asar).detail,/app\/runtime is unavailable/);assert.equal(fs.readFileSync(f.asar,'utf8'),'original archive');
+  assert.equal(r.status,1);assert.match(readWindowsAsarHandoff(f.asar).detail,/Unpacked CLI cannot locate the sibling runtime/);assert.equal(fs.readFileSync(f.asar,'utf8'),'original archive');
  }finally{fs.rmSync(f.root,{recursive:true,force:true});}
 });
 
